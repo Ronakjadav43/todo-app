@@ -32,6 +32,7 @@ export default function TodosPage() {
       </div>
 
       <div className="page-content">
+        {/* Today — now uses the same expansion panel as upcoming dates */}
         <div className="section-title">Today — {formatDateLong(todayStr)}</div>
         {todayGroup.length === 0 && !searchQuery
           ? <div className="card" style={{ marginBottom: 20 }}><EmptyState icon="✨" title="No tasks for today" desc="Add your first task to get started" /></div>

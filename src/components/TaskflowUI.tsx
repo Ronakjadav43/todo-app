@@ -1,5 +1,5 @@
 'use client'
-import { useAppCtx, formatDate, formatDateLong, groupByDate } from '@/components/AppProvider'
+import { useAppCtx } from '@/components/AppProvider'
 import { TodoItem, TagItem, NoteItem } from '@/lib/api-client'
 import { useState } from 'react'
 
@@ -122,6 +122,35 @@ export function EmptyState({ icon = '📋', title, desc }: { icon?: string; titl
   )
 }
 
+// ─── Reminder Presets ─────────────────────────────────────────────────────────
+
+type ReminderPreset = '10min' | '30min' | '1hr' | '1day' | 'custom' | ''
+
+function calcReminderFromPreset(preset: ReminderPreset, taskDate: string): string {
+  if (!preset || preset === 'custom') return ''
+  // Use task date at 09:00 as the reference time
+  const base = new Date(`${taskDate}T09:00:00`)
+  const offsets: Record<string, number> = {
+    '10min': -10 * 60 * 1000,
+    '30min': -30 * 60 * 1000,
+    '1hr': -60 * 60 * 1000,
+    '1day': -24 * 60 * 60 * 1000,
+  }
+  const result = new Date(base.getTime() + offsets[preset])
+  // Format as datetime-local string YYYY-MM-DDTHH:mm
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${result.getFullYear()}-${pad(result.getMonth()+1)}-${pad(result.getDate())}T${pad(result.getHours())}:${pad(result.getMinutes())}`
+}
+
+const PRESET_LABELS: { value: ReminderPreset; label: string }[] = [
+  { value: '', label: 'None' },
+  { value: '10min', label: '10 min before' },
+  { value: '30min', label: '30 min before' },
+  { value: '1hr', label: '1 hr before' },
+  { value: '1day', label: '1 day before' },
+  { value: 'custom', label: 'Custom…' },
+]
+
 // ─── Todo Drawer ──────────────────────────────────────────────────────────────
 
 export function TodoDrawer() {
@@ -135,6 +164,33 @@ export function TodoDrawer() {
       tagId: todo?.tagId ?? '', date: todo?.date ?? newTaskDate ?? todayStr,
       reminder: todo?.reminder ?? '',
     })
+
+    // Detect preset from existing reminder
+    const detectPreset = (reminder: string, date: string): ReminderPreset => {
+      if (!reminder) return ''
+      const offsets: Record<string, number> = {
+        '10min': -10 * 60 * 1000,
+        '30min': -30 * 60 * 1000,
+        '1hr': -60 * 60 * 1000,
+        '1day': -24 * 60 * 60 * 1000,
+      }
+      const base = new Date(`${date}T09:00:00`).getTime()
+      const rem = new Date(reminder.includes('T') ? reminder : `${reminder}T00:00:00`).getTime()
+      const diff = rem - base
+      for (const [key, val] of Object.entries(offsets)) {
+        if (diff === val) return key as ReminderPreset
+      }
+      return 'custom'
+    }
+
+    const [preset, setPreset] = useState<ReminderPreset>(() => detectPreset(form.reminder, form.date))
+
+    const handlePresetChange = (p: ReminderPreset) => {
+      setPreset(p)
+      if (p === '' ) setForm(f => ({ ...f, reminder: '' }))
+      else if (p !== 'custom') setForm(f => ({ ...f, reminder: calcReminderFromPreset(p, f.date) }))
+    }
+
     const close = () => { setDrawerOpen(null); setEditItem(null); setNewTaskDate(null) }
     const save = async () => {
       if (!form.title.trim()) return
@@ -142,6 +198,7 @@ export function TodoDrawer() {
       else await createTodo({ ...form, date: form.date || todayStr })
       close()
     }
+
     return (
       <>
         <div className="overlay" onClick={close} />
@@ -154,7 +211,7 @@ export function TodoDrawer() {
             <div className="form-group"><div className="form-label">Title</div>
               <input className="form-input" placeholder="What needs to be done?" autoFocus value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} /></div>
             <div className="form-group"><div className="form-label">Description</div>
-              <textarea className="form-input" placeholder="Optional details…" value={form.desc} onChange={e => setForm(f => ({ ...f, desc: e.target.value }))} /></div>
+              <textarea className="form-input" placeholder="Optional details…" value={form.desc ?? ''} onChange={e => setForm(f => ({ ...f, desc: e.target.value }))} /></div>
             <div className="form-group"><div className="form-label">Tag</div>
               <select className="form-input" value={form.tagId} onChange={e => setForm(f => ({ ...f, tagId: e.target.value }))}>
                 <option value="">No Tag</option>
@@ -162,8 +219,42 @@ export function TodoDrawer() {
               </select></div>
             <div className="form-group"><div className="form-label">Date</div>
               <input type="date" className="form-input" value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} /></div>
-            <div className="form-group"><div className="form-label">Reminder</div>
-              <input type="datetime-local" className="form-input" value={form.reminder} onChange={e => setForm(f => ({ ...f, reminder: e.target.value }))} /></div>
+
+            {/* Reminder with presets */}
+            <div className="form-group">
+              <div className="form-label">Reminder</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                {PRESET_LABELS.map(p => (
+                  <button
+                    key={p.value}
+                    type="button"
+                    onClick={() => handlePresetChange(p.value)}
+                    style={{
+                      padding: '5px 12px', borderRadius: 20, fontSize: 12, fontWeight: 500, cursor: 'pointer',
+                      fontFamily: 'inherit', transition: 'all .15s',
+                      background: preset === p.value ? 'var(--accent)' : 'var(--bg-hover)',
+                      color: preset === p.value ? '#fff' : 'var(--text-secondary)',
+                      border: preset === p.value ? '1px solid var(--accent)' : '1px solid var(--border)',
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              {preset === 'custom' && (
+                <input
+                  type="datetime-local"
+                  className="form-input"
+                  value={form.reminder}
+                  onChange={e => setForm(f => ({ ...f, reminder: e.target.value }))}
+                />
+              )}
+              {preset !== '' && preset !== 'custom' && form.reminder && (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                  Reminder set for: {new Date(form.reminder + ':00').toLocaleString()}
+                </div>
+              )}
+            </div>
           </div>
           <div className="drawer-footer">
             <button className="btn btn-ghost" onClick={close}>Cancel</button>
@@ -185,6 +276,13 @@ export function TaskDetailDrawer() {
   const task = processedTodos.find(t => t.id === detailTask.id) ?? { ...detailTask, displayDate: detailTask.date, carriedFrom: null }
   const tag = getTag(task.tagId)
   const close = () => { setDrawerOpen(null); setDetailTask(null) }
+
+  const fmtDatetime = (dt?: string | null) => {
+    if (!dt) return null
+    // Handle both date-only and datetime strings
+    const d = dt.includes('T') ? new Date(dt) : new Date(dt + 'T00:00:00')
+    return d.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })
+  }
 
   return (
     <>
@@ -212,9 +310,23 @@ export function TaskDetailDrawer() {
           {task.desc && <div className="detail-row"><div className="detail-label">Description</div><div className="detail-value">{task.desc}</div></div>}
           <div className="detail-row"><div className="detail-label">Tag</div><div className="detail-value">{tag ? <TagBadge tag={tag} /> : <span style={{ color: 'var(--text-muted)' }}>No Tag</span>}</div></div>
           <div className="detail-row"><div className="detail-label">Scheduled</div><div className="detail-value">{formatDateLong(task.date)}</div></div>
+          {/* Added date (createdAt) */}
+          <div className="detail-row">
+            <div className="detail-label">Added</div>
+            <div className="detail-value" style={{ color: 'var(--text-secondary)' }}>
+              {fmtDatetime(task.createdAt) ?? '—'}
+            </div>
+          </div>
           {task.carriedFrom && <div className="detail-row"><div className="detail-label">Carried From</div><div className="detail-value"><CarriedBadge from={task.carriedFrom} /></div></div>}
-          {task.reminder && <div className="detail-row"><div className="detail-label">Reminder</div><div className="detail-value" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="bell" size={14} /> {task.reminder.replace('T', ' at ')}</div></div>}
-          {task.completedDate && <div className="detail-row"><div className="detail-label">Completed</div><div className="detail-value" style={{ color: 'var(--success)' }}>{formatDateLong(task.completedDate)}</div></div>}
+          {task.reminder && <div className="detail-row"><div className="detail-label">Reminder</div><div className="detail-value" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="bell" size={14} /> {new Date(task.reminder.includes('T') ? task.reminder : task.reminder + 'T00:00').toLocaleString()}</div></div>}
+          {task.completedDate && (
+            <div className="detail-row">
+              <div className="detail-label">Completed</div>
+              <div className="detail-value" style={{ color: 'var(--success)', fontWeight: 500 }}>
+                {fmtDatetime(task.completedDate)}
+              </div>
+            </div>
+          )}
         </div>
         <div className="drawer-footer">
           <button className="btn btn-ghost" onClick={close}>Close</button>
@@ -225,7 +337,7 @@ export function TaskDetailDrawer() {
   )
 }
 
-// ─── Note Drawer ──────────────────────────────────────────────────────────────
+// ─── Note Drawer (kept for backward compat — Notes page uses full-page now) ──
 
 export function NoteDrawer() {
   const { tags, editItem, drawerOpen, setDrawerOpen, setEditItem, createNote, updateNote } = useAppCtx()
@@ -253,14 +365,14 @@ export function NoteDrawer() {
             <div className="form-group"><div className="form-label">Title</div>
               <input className="form-input" placeholder="Note title" autoFocus value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} /></div>
             <div className="form-group"><div className="form-label">Short Description</div>
-              <input className="form-input" placeholder="Brief summary" value={form.desc} onChange={e => setForm(f => ({ ...f, desc: e.target.value }))} /></div>
+              <input className="form-input" placeholder="Brief summary" value={form.desc ?? ''} onChange={e => setForm(f => ({ ...f, desc: e.target.value }))} /></div>
             <div className="form-group"><div className="form-label">Tag</div>
               <select className="form-input" value={form.tagId} onChange={e => setForm(f => ({ ...f, tagId: e.target.value }))}>
                 <option value="">No Tag</option>
                 {tags.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select></div>
             <div className="form-group"><div className="form-label">Content</div>
-              <textarea className="form-input" style={{ minHeight: 200 }} placeholder="Write your note… (Markdown supported)" value={form.content} onChange={e => setForm(f => ({ ...f, content: e.target.value }))} /></div>
+              <textarea className="form-input" style={{ minHeight: 200 }} placeholder="Write your note… (Markdown supported)" value={form.content ?? ''} onChange={e => setForm(f => ({ ...f, content: e.target.value }))} /></div>
           </div>
           <div className="drawer-footer">
             <button className="btn btn-ghost" onClick={close}>Cancel</button>
@@ -322,6 +434,7 @@ export function TagModal() {
   return <FormInner />
 }
 
-// ─── Date Thread Group (re-export for page use) ───────────────────────────────
+// ─── Re-exports ───────────────────────────────────────────────────────────────
 
+import { formatDate, formatDateLong, groupByDate } from '@/components/AppProvider'
 export { groupByDate, formatDate, formatDateLong }

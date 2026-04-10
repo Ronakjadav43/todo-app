@@ -1,10 +1,18 @@
 'use client'
 import { useState } from 'react'
-import { useAppCtx, fmt, addDays, formatDateLong } from '@/components/AppProvider'
+import { useAppCtx, addDays, fmt, formatDateLong } from '@/components/AppProvider'
 import { TaskItem, EmptyState, TodoDrawer, TaskDetailDrawer, Icon } from '@/components/TaskflowUI'
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December']
 const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+
+// Use local timezone date string to avoid UTC offset shifting the date
+const localFmt = (d: Date): string => {
+  const yr = d.getFullYear()
+  const mo = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${yr}-${mo}-${day}`
+}
 
 export default function CalendarPage() {
   const { processedTodos, activeTodos, getTag, todayStr, openNewTodo } = useAppCtx()
@@ -20,7 +28,7 @@ export default function CalendarPage() {
   const rem = 42 - days.length
   for (let i = 1; i <= rem; i++) days.push({ date: new Date(yr, mo + 1, i), other: true })
 
-  const getTasks = (d: Date) => processedTodos.filter(t => t.displayDate === fmt(d) && !t.done)
+  const getTasks = (d: Date) => processedTodos.filter(t => t.displayDate === localFmt(d) && !t.done)
   const selTasks = selectedDate ? activeTodos.filter(t => t.displayDate === selectedDate) : []
 
   return (
@@ -43,7 +51,7 @@ export default function CalendarPage() {
             <div className="cal-grid">
               {DAYS.map(d => <div key={d} className="cal-header-cell">{d}</div>)}
               {days.map((d, i) => {
-                const ds = fmt(d.date), ts = getTasks(d.date), isTd = ds === todayStr, isSel = ds === selectedDate
+                const ds = localFmt(d.date), ts = getTasks(d.date), isTd = ds === todayStr, isSel = ds === selectedDate
                 return (
                   <div key={i} className={`cal-cell ${d.other ? 'other-month' : ''} ${isTd ? 'today' : ''}`}
                     style={isSel ? { outline: '2px solid var(--accent)', outlineOffset: -2 } : {}}
